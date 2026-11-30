@@ -204,6 +204,56 @@ def _problem(event, message, state):
     return _injection(text)
 
 
+NO_WORKSPACE = 'ConsoleX needs a project folder. Open a folder for this conversation in Antigravity, then try again'
+
+
+def _latest_turn(payload, env):
+    """The newest owner turn's identity, and whether it asks for ConsoleX.
+
+    Reads the same host-owned transcript as a project conversation; an unreadable
+    transcript falls back to the host's copy of the last input.
+    """
+    texts = []
+    raw = payload.get('lastUserInput')
+    if isinstance(raw, str):
+        texts.append(_user_request(raw))
+    try:
+        rows = read_transcript(payload, env)
+    except (OSError, ValueError):
+        rows = []
+    user = next((row for row in reversed(rows) if row.get('type') == 'USER_INPUT'
+                 and row.get('source') == 'USER_EXPLICIT' and row.get('status') == 'DONE'), None)
+    if user:
+        texts.append(_user_request(user.get('content') or ''))
+    asks = any(runtime.COMMAND.match(text) or runtime.TASK.match(text) or text.startswith(automation.PROMPT_PREFIX)
+               for text in texts)
+    key = 'user-%s' % user['step_index'] if user else (texts[0] if texts else None)
+    return key, asks
+
+
+def _without_workspace(payload, env, event, state):
+    """A conversation without a project folder cannot run a ConsoleX task.
+
+    Ordinary chats (no ConsoleX command and no task active here) hear nothing from
+    ConsoleX. A ConsoleX command, ConsoleX tool or active task still fails visibly.
+    """
+    active = core.load_marker(env, payload['conversationId']) is not None
+    if event == 'PreToolUse':
+        name, _, _ = tool_call(payload)
+        if name.startswith('mcp__consolex__'):
+            return _problem(event, NO_WORKSPACE, state)
+        return {'decision': 'allow'}
+    if event == 'PreInvocation':
+        key, asks = _latest_turn(payload, env)
+        if not (asks or active) or state.get('no_workspace_turn') == key:
+            return {}  # Each owner turn is reported once, not before every model call.
+        state['no_workspace_turn'] = key
+        return _problem(event, NO_WORKSPACE, state)
+    if event == 'Stop' and active:
+        return _problem(event, NO_WORKSPACE, state)
+    return {}
+
+
 def handle(payload, env, event, http=core.http_json):
     if event not in EVENTS or not isinstance(payload, dict):
         raise ValueError('unsupported hook event')
@@ -237,7 +287,7 @@ def _handle(payload, env, event, state, http):
     folders = payload.get('workspacePaths') or []
     cwd = next((folder for folder in folders if isinstance(folder, str) and os.path.isdir(folder)), None)
     if not cwd:
-        raise ValueError('no existing workspace supplied by the host')
+        return _without_workspace(payload, env, event, state)
     # A new session may not have created its transcript before SessionStart.
     data = {'session_id': session, 'turn_id': state.get('turn', 'session'), 'cwd': cwd,
             'model': payload.get('modelName'), 'hook_event_name': event}
