@@ -46,6 +46,8 @@ Each trigger opens a new conversation for the saved ConsoleX task. The plugin ch
 | `/consolex-add <UUID>` | Add a reusable `/cx-…` shortcut |
 | `/consolex-remove <UUID or shortcut>` | Remove a local shortcut |
 | `/consolex-check [off]` | Check the latest delivery or turn off automatic checks for this session |
+| `/consolex-check <task UUID> Could you check this draft?` | Paste the draft in the same message or select a UTF-8 file with @. To include a reference, say “Check @draft.md against @notes.txt.” The agent returns the link to the new run. |
+| `/consolex-check "<task name or UUID>" -- "<file path>"` | Queue an acceptance check on an existing UTF-8 text file without running a task. Up to 60,000 characters. Follow the returned Runs link for the result. |
 | `/consolex-save [--open] [name]` | Prepare a task draft for your review |
 | `/consolex-logout` | Disconnect this computer |
 | `/consolex-checks` | Explain delivery and stage checks |

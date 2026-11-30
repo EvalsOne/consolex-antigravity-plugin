@@ -311,6 +311,9 @@ def _handle(payload, env, event, state, http):
         return {}  # This event's output schema is {}, context is injected before the next invocation.
     if payload.get('fullyIdle') is not True:
         return {}  # Background work still running; do not submit an early delivery.
+    if runtime.load_journal(env, session).get('draft_check_turn') == turn:
+        core.draft_check_turn(data, env, clear=True)
+        return {}  # The draft has its own receipt, even if a different task is active in this chat.
     if payload.get('terminationReason') not in ('model_stop', 'NO_TOOL_CALL') or payload.get('error'):
         core.on_session_end(data, env, http=http)
         return {}
